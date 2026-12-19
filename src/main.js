@@ -742,6 +742,87 @@ const P = {
   hazards: [], rayTargets: [], water: null, dead: false, platform: null, msg: '', msgUntil: 0,
 };
 
+// Deslize automático e gotas de água atrás do jogador.
+const slideDir = new THREE.Vector3(), slideNormal = new THREE.Vector3(0, 1, 0);
+const slideVelocity = new THREE.Vector3(), slideSteer = new THREE.Vector3();
+const slideSpray = new THREE.InstancedMesh(
+  new THREE.IcosahedronGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ color: 0xb9f4ff, transparent: true, opacity: 0.76, depthWrite: false }), 96
+);
+slideSpray.frustumCulled = false;
+slideSpray.count = 0;
+scene.add(slideSpray);
+const sprayParticles = Array.from({ length: 96 }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, maxLife: 1 }));
+const sprayTransform = new THREE.Object3D();
+let sprayIndex = 0, sprayBudget = 0;
+
+function getSlideDirection(hit, velocity, forward, out) {
+  if (hit?.face) {
+    slideNormal.copy(hit.face.normal).applyMatrix3(shadowNormalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
+    if (slideNormal.y < 0) slideNormal.negate();
+    out.set(slideNormal.x * slideNormal.y, 0, slideNormal.z * slideNormal.y);
+    if (out.lengthSq() > 0.0025) return out.normalize();
+    const mesh = hit.object;
+    if (mesh.geometry) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const box = mesh.geometry.boundingBox;
+      if (box) {
+        const size = box.getSize(new THREE.Vector3());
+        const axes = [new THREE.Vector3(size.x, 0, 0), new THREE.Vector3(0, size.y, 0), new THREE.Vector3(0, 0, size.z)];
+        let best = 0;
+        for (const axis of axes) {
+          axis.applyMatrix3(new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld));
+          axis.y = 0;
+          if (axis.lengthSq() > best) { best = axis.lengthSq(); out.copy(axis); }
+        }
+        if (best > 1e-6) {
+          out.normalize();
+          const reference = velocity.x * out.x + velocity.z * out.z;
+          if (Math.abs(reference) > 0.5 ? reference < 0 : forward.dot(out) < 0) out.negate();
+          return out;
+        }
+      }
+    }
+  }
+  out.set(velocity.x, 0, velocity.z);
+  if (out.lengthSq() < 0.25) out.copy(forward);
+  return out.normalize();
+}
+
+function updateSlideSpray(dt) {
+  if (P.onSlide && P.grounded) {
+    sprayBudget += dt * 75;
+    while (sprayBudget >= 1) {
+      sprayBudget--;
+      const p = sprayParticles[sprayIndex++ % sprayParticles.length];
+      const side = (Math.random() - 0.5) * 1.1;
+      p.pos.copy(P.obj.position);
+      p.pos.y -= P.halfHeight - 0.12;
+      p.pos.x += -slideDir.x * 0.35 + slideDir.z * side;
+      p.pos.z += -slideDir.z * 0.35 - slideDir.x * side;
+      const back = 2 + Math.random() * 4;
+      p.vel.set(-slideDir.x * back + slideDir.z * side * 3, 1.5 + Math.random() * 2.2,
+        -slideDir.z * back - slideDir.x * side * 3);
+      p.life = p.maxLife = 0.28 + Math.random() * 0.35;
+    }
+  } else sprayBudget = 0;
+  let count = 0;
+  for (const p of sprayParticles) {
+    if (p.life <= 0) continue;
+    p.life -= dt;
+    if (p.life <= 0) continue;
+    p.pos.addScaledVector(p.vel, dt);
+    p.vel.y -= 8 * dt;
+    const radius = 0.085 * Math.sqrt(p.life / p.maxLife);
+    sprayTransform.position.copy(p.pos);
+    sprayTransform.scale.set(radius, radius * 0.8, radius * 1.5);
+    sprayTransform.updateMatrix();
+    slideSpray.setMatrixAt(count++, sprayTransform.matrix);
+  }
+  slideSpray.count = count;
+  slideSpray.instanceMatrix.needsUpdate = true;
+}
+
 const playerShadow = new THREE.Mesh(
   new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({
@@ -860,6 +941,7 @@ function updateHud(extra = '') {
 function setPaused(v) {
   paused = !!v;
   if (ui.pause) ui.pause.classList.toggle('hidden', !paused);
+  if (paused && document.pointerLockElement === renderer.domElement) document.exitPointerLock();
   if (!paused) clock.getDelta();
 }
 function setMenuOpen(v) {
@@ -1027,7 +1109,8 @@ function updatePlayer(dt) {
   P.moveSpeed = THREE.MathUtils.lerp(P.moveSpeed, ORIG.walkSpeed, Math.min(1, ORIG.acceleration * dt));
 
   // aceleração / arraste (aproximação do Rigidbody do Unity)
-  const drag = P.grounded ? ORIG.groundDrag : ORIG.airDrag;
+  const sliding = P.grounded && P.onSlide && !(jumpDown && !P.prevJump) && P.vel.y <= 0;
+  const drag = sliding ? 0.12 : (P.grounded ? ORIG.groundDrag : ORIG.airDrag);
   let accel = P.moveSpeed * ORIG.movementMultiplier / P.mass;
   if (!P.grounded) accel *= ORIG.airMultiplier;
   if (moving) {
@@ -1037,6 +1120,18 @@ function updatePlayer(dt) {
   const damp = 1 / (1 + drag * dt);
   P.vel.x *= damp;
   P.vel.z *= damp;
+  if (sliding) {
+    // A superfície impulsiona o jogador mesmo sem uma tecla pressionada.
+    slideSteer.copy(slideDir);
+    if (moving) {
+      slideSteer.addScaledVector(moveDir, 0.16);
+      if (slideSteer.lengthSq() > 1e-6) slideSteer.normalize();
+    }
+    slideVelocity.copy(slideSteer).multiplyScalar(24);
+    const boost = 1 - Math.exp(-5 * dt);
+    P.vel.x = THREE.MathUtils.lerp(P.vel.x, slideVelocity.x, boost);
+    P.vel.z = THREE.MathUtils.lerp(P.vel.z, slideVelocity.z, boost);
+  }
   P.vel.y -= ORIG.gravity * dt;
 
   o.position.x += P.vel.x * dt;
@@ -1069,8 +1164,16 @@ function updatePlayer(dt) {
       P.vel.y = 0;
     }
     P.canDoubleJump = true;
-    P.onSlide = (groundTag === 'Slide');
-  }
+    P.onSlide = groundTag === 'Slide' && P.vel.y <= 0;
+    if (P.onSlide) {
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward); forward.y = 0; forward.normalize();
+      const nextDir = getSlideDirection(shadowHit, P.vel, forward, new THREE.Vector3());
+      if (slideDir.lengthSq() < 1e-6) slideDir.copy(nextDir);
+      else slideDir.lerp(nextDir, 1 - Math.exp(-12 * dt)).normalize();
+    } else slideDir.set(0, 0, 0);
+  } else slideDir.set(0, 0, 0);
+  updateSlideSpray(dt);
 
   const shadowHeight = o.position.y - P.halfHeight - groundY;
   playerShadow.visible = !renderer.shadowMap.enabled && Number.isFinite(groundY) && groundY > waterY &&
@@ -1655,6 +1758,8 @@ function tryShoot() {
   shotState.gunTip.getWorldPosition(_sv2);
   obj.position.copy(_sv2).addScaledVector(dir, 1.4);
   camera.getWorldQuaternion(obj.quaternion);
+  // Mantém a aba do chapéu de lado enquanto o modelo gira no próprio eixo.
+  if (tipo === 1) obj.rotateZ(Math.PI / 2);
   root.add(obj);
   shots.push({ obj, tipo, dir, vel: dir.clone().multiplyScalar(cfg.speed), life: cfg.life, cfg });
   playSfx(cfg.sound, 0.7);
@@ -1998,6 +2103,7 @@ async function loadScene() {
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'Escape') {
+    if (document.pointerLockElement === renderer.domElement || performance.now() - lastPointerUnlock < 300) return;
     if (P.ready && !menuOpen) setPaused(!paused);
     return;
   }
@@ -2007,10 +2113,32 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 let clickInfo = null;
+let lastPointerUnlock = -Infinity;
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === renderer.domElement) return;
+  if (pointerWasLocked) {
+    lastPointerUnlock = performance.now();
+    if (P.ready && !menuOpen && !paused && !winOpen) setPaused(true);
+  }
+  pointerWasLocked = false;
+});
+let pointerWasLocked = false;
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === renderer.domElement) pointerWasLocked = true;
+});
 renderer.domElement.addEventListener('pointerdown', e => {
+  if (!P.ready || paused || menuOpen || winOpen) return;
+  if (e.pointerType === 'mouse' && document.pointerLockElement !== renderer.domElement) {
+    try {
+      const request = renderer.domElement.requestPointerLock?.();
+      if (request?.catch) request.catch(() => {});
+    } catch (_) {}
+  }
   drag = true;
   clickInfo = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
-  try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
+  if (document.pointerLockElement !== renderer.domElement) {
+    try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
+  }
   audioCtxReady = true; ensureAudio();
 });
 addEventListener('pointerup', e => {
@@ -2022,7 +2150,7 @@ addEventListener('pointerup', e => {
   clickInfo = null;
 });
 addEventListener('pointermove', e => {
-  if (!drag) return;
+  if (paused || menuOpen || winOpen || (!drag && document.pointerLockElement !== renderer.domElement)) return;
   if (clickInfo && (Math.abs(e.clientX - clickInfo.x) > 6 || Math.abs(e.clientY - clickInfo.y) > 6)) clickInfo.moved = true;
   const sens = 0.003 * ((P.orbit.lookSensitivity || 5) / 5);
   P.camYaw -= (e.movementX || 0) * sens;
