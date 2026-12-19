@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Miner Ultra Adventures 2 — port HTML5</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: system-ui, "Segoe UI", sans-serif; user-select: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hidden { display: none !important; }
+
+  #hud { position: fixed; left: 10px; top: 8px; color: #fff; font-size: 12px; line-height: 1.45; text-shadow: 0 1px 2px #000, 0 0 6px rgba(0,0,0,.5); pointer-events: none; white-space: pre; opacity: .92; }
+  #hearts { position: fixed; left: 12px; top: 46px; display: flex; gap: 4px; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
+  #hearts svg { width: 28px; height: 28px; display: block; }
+  #shotBadge { position: fixed; left: 12px; top: 80px; display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 7px; border-radius: 999px; background: rgba(0,0,0,.42); color: #fff; font-size: 14px; font-weight: 600; pointer-events: none; }
+  #shotBadge .ico { font-size: 18px; line-height: 1; }
+  #crosshair { position: fixed; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; opacity: .85; }
+  #crosshair:before, #crosshair:after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 2px #000; }
+  #crosshair:before { left: 10px; top: 0; width: 2px; height: 22px; }
+  #crosshair:after { top: 10px; left: 0; height: 2px; width: 22px; }
+
+  #toast { position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%); padding: 8px 16px; border-radius: 10px; background: rgba(0,0,0,.58); color: #fff; font-size: 16px; font-weight: 600; opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
+  #toast.show { opacity: 1; }
+
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(8,10,16,.72); backdrop-filter: blur(3px); color: #fff; z-index: 10; }
+  .overlay h1 { margin: 0 0 4px; font-size: 34px; letter-spacing: .5px; text-shadow: 0 3px 0 rgba(0,0,0,.45); }
+  .overlay .sub { opacity: .75; font-size: 13px; margin-bottom: 8px; }
+  .btn { min-width: 230px; padding: 10px 18px; border: 0; border-radius: 10px; font-size: 16px; font-weight: 700; cursor: pointer; background: #f4b942; color: #2a1a00; box-shadow: 0 3px 0 #a97a18; }
+  .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #a97a18; }
+  .btn.secondary { background: #3d4454; color: #fff; box-shadow: 0 3px 0 #22262f; }
+  .overlay .hint { opacity: .75; font-size: 12px; margin-top: 10px; }
+  @font-face { font-family: MinerinhoPause; src: url("./assets/ui/ThaleahFat_TTF.ttf") format("truetype"); font-display: swap; }
+  #pause { display: block; position: fixed; inset: 0; background: transparent; backdrop-filter: none; color: white; z-index: 10; }
+  #pause h1 { position: absolute; left: 50%; top: calc(50% - 25.162vw); transform: translateX(-50%); margin: 0; font: normal 15.625vw/1 MinerinhoPause, sans-serif; white-space: nowrap; color: white; text-shadow: none; }
+  #pause .pause-button { position: absolute; left: 50%; transform: translate(-50%, -50%); width: 25vw; height: 4.6875vw; padding: 0; min-width: 0; border: 0.32vw solid #d5d5d5; border-radius: 0.42vw; box-sizing: border-box; background: linear-gradient(#fff, #e9e9e9); color: #323232; font: normal 6.25vw/1 MinerinhoPause, sans-serif; box-shadow: inset 0 0 0 0.1vw #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  #pause #btnResume { top: calc(50% - 7.11979vw); }
+  #pause #btnMenu { top: calc(50% - 0.15625vw); }
+  #pause .pause-button:hover, #pause .pause-button:focus-visible { background: #d6d6d6; }
+  #pause .pause-button:active { background: #b9b9b9; }
+  #menu.original-menu { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; padding: 0 12px clamp(18px, 5vh, 48px); box-sizing: border-box; background: #4d8df2 url("./assets/ui/menu3.png") center center / 100% 100% no-repeat; color: #fff; backdrop-filter: none; }
+  #menu.original-menu.hidden { display: none !important; }
+  #menu .menu-buttons { display: grid; grid-template-columns: minmax(220px, 330px); gap: 7px; width: min(330px, 90vw); }
+  #menu .menu-btn { min-height: 34px; padding: 5px 12px; border: 2px solid #111; border-radius: 3px; background: #f5f5f5; color: #111; font-family: Impact, "Arial Black", sans-serif; font-size: clamp(14px, 1.8vw, 19px); font-weight: 900; letter-spacing: .5px; text-transform: uppercase; cursor: pointer; box-shadow: 0 2px 0 rgba(0,0,0,.45); }
+  #menu .menu-btn:hover, #menu .menu-btn:focus-visible { background: #ed2929; color: #fff; outline: 2px solid #ffe43b; outline-offset: 1px; }
+  #menu .menu-btn:disabled { opacity: .48; cursor: not-allowed; background: #ddd; color: #555; }
+  #menu .menu-credit { margin-top: 2px; color: #111; font: 900 12px/1.2 Arial, sans-serif; text-shadow: 0 1px 0 rgba(255,255,255,.75); }
+  .art-panel { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 18px; box-sizing: border-box; background: rgba(0,0,0,.88); }
+  .art-panel.hidden { display: none !important; }
+  .art-panel img { display: block; max-width: min(100%, 1280px); max-height: calc(100vh - 75px); width: auto; height: auto; object-fit: contain; box-shadow: 0 8px 35px #000; }
+  .art-panel button { position: absolute; top: 16px; right: 18px; padding: 10px 18px; border: 2px solid #111; background: #fff; color: #111; font-weight: 900; cursor: pointer; }
+  @media (max-height: 650px) { #menu.original-menu { gap: 4px; padding-bottom: 10px; } #menu .menu-btn { min-height: 28px; padding: 3px 8px; } #menu .menu-buttons { gap: 4px; } }
+#hearts .heart-original { width: 28px; height: 28px; object-fit: contain; }
+  #shotBadge .ico img { width: 24px; height: 24px; object-fit: contain; }
+  #crosshair { background: url("./assets/ui/crosshair3.png") center / contain no-repeat; }
+  #crosshair:before, #crosshair:after { display: none; }
+
+  @font-face {
+    font-family: "ThaleahFat";
+    src: url("./assets/ui/ThaleahFat_TTF.ttf") format("truetype");
+    font-display: swap;
+  }
+  #hud { display: none; }
+  #hud.error { display: block; z-index: 40; background: #701b1b; padding: 8px; }
+  /* Imagens integrais e retângulos da CanvasPlayer original. */
+  #hearts, #shotBadge {
+    position: fixed; width: 10.416667vw; height: 10.416667vw;
+    padding: 0; margin: 0; background: none; border: 0; border-radius: 0;
+    display: block; filter: none; z-index: 2; pointer-events: none;
+  }
+  #hearts { left: -.329167vw; top: -.975521vw; }
+  #hearts img, #shotBadge .ico img {
+    display: block; width: 100%; height: 100%; object-fit: fill;
+  }
+  #hearts .health-number {
+    position: fixed; color: #fff9f9; font-family: "ThaleahFat", sans-serif;
+    font-size: 4.166667vw; font-weight: normal; line-height: 1;
+    text-align: left; white-space: nowrap;
+  }
+  #shotBadge { left: 89.677083vw; top: -.9375vw; }
+  #shotBadge .ico { display: block; width: 100%; height: 100%; }
+  #shotBadge .name { display: none; }
+  #crosshair { width: 12px; height: 12px; margin: -6px 0 0 -6px; opacity: 1; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="hud">Carregando…</div>
+<div id="hearts" role="img" aria-label="Vida"></div>
+<div id="shotBadge" role="img" aria-label="Arma"><span class="ico">🎩</span><span class="name">Chapeu</span></div>
+<div id="crosshair"></div>
+<div id="toast"></div>
+
+<div id="pause" class="hidden" role="dialog" aria-modal="true" aria-label="Paused">
+  <h1>PAUSED</h1>
+  <button id="btnResume" class="pause-button">RESUME</button>
+  <button id="btnMenu" class="pause-button">Menu</button>
+</div>
+
+<div id="win" class="overlay hidden">
+  <h1>Fase concluída!</h1>
+  <div class="sub">Você chegou ao portal original (PORTAL1)</div>
+  <button class="btn" id="nextLevel" onclick="location.href=Number(new URLSearchParams(location.search).get('scene')?.replace('fase','')||1)>=13?'lab.html':'index.html?scene=fase'+(Number((new URLSearchParams(location.search).get('scene')||'fase1').replace('fase',''))+1)+'&menu=0&frame=1'">Próxima fase</button>
+  <button id="btnAgain" class="btn">Jogar novamente</button>
+  <button id="btnWinMenu" class="btn secondary">Menu principal</button>
+</div>
+
+<div id="menu" class="original-menu">
+  <div class="menu-buttons">
+    <button id="btnPlay" class="menu-btn">NEW GAME P1</button>
+    <button id="btnLoad" class="menu-btn">LOAD P1</button>
+    <button id="btnNewP2" class="menu-btn" disabled aria-disabled="true">NEW GAME P2</button>
+    <button id="btnLoadP2" class="menu-btn" disabled aria-disabled="true">LOAD P2</button>
+    <button id="btnControls" class="menu-btn">CONTROLS</button>
+    <button id="btnInstructions" class="menu-btn">INSTRUCTIONS</button>
+  </div>
+  <div class="menu-credit">CREDIT PORT: EDUFBC222</div>
+</div>
+<div id="controlsPanel" class="art-panel hidden" role="dialog" aria-label="Controls">
+  <img src="./assets/ui/controls10.png" alt="Controles originais do jogo">
+  <button id="btnCloseArt">BACK</button>
+</div>
+<div id="instructionsPanel" class="art-panel hidden" role="dialog" aria-label="Instructions">
+  <img src="./assets/ui/instructions9.png" alt="Instruções originais do jogo">
+  <button id="btnCloseInstructions">BACK</button>
+</div>
+
+<script type="module" src="./src/main.js?v=original4"></script>
+</body>
+</html>

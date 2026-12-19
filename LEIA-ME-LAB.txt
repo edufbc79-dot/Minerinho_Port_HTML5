@@ -1,0 +1,24 @@
+MINERINHO LAB
+Versão experimental independente do protótipo original.
+
+Abra ABRIR-LAB.bat no Windows. É necessário ter Python instalado.
+O navegador abre o menu principal. Se necessário, abra
+http://127.0.0.1:8137/index.html enquanto a janela do servidor estiver aberta.
+
+WASD ou setas — mover
+Espaço — pular
+F ou clique — atirar
+E — gancho
+Arrastar o mouse — câmera
+Esc — pausa
+
+Foram convertidas as 13 cenas de fase e incluídas telas de mapa com arte original.
+Os recursos visuais usados vêm da exportação Unity e do protótipo fornecido.
+A orientação dos ossos usa matrizes de ligação da Unity e as curvas originais
+no sistema de coordenadas do port. As colisões consideram a escala dos objetos.
+
+A versão continua experimental. Física, efeitos, materiais e parte da lógica
+são aproximações. O menu permite iniciar, carregar a última fase registrada e abrir controles e instruções.
+Multiplayer e alguns comportamentos ainda precisam de implementação e validação. Foram feitas verificações visuais
+nas fases 1, 3 e 13 e verificação numérica da pose nas 13 fases.
+Os arquivos do protótipo original foram preservados.

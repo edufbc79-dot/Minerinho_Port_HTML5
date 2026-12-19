@@ -1,0 +1,13 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Minerinho — Map</title>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07376b}main{position:relative;width:100%;height:100%;background-position:center;background-size:100% 100%}.marker{position:absolute;transform:translate(-50%,-50%);width:7.14%;pointer-events:none}button{position:absolute;left:50%;top:81%;transform:translate(-50%,-50%);min-width:80px;background:#fff;border:2px solid #222;cursor:pointer;font: bold 16px Arial;padding:3px 14px}</style>
+<main id="map"><img id="miner" class="marker" alt=""><img id="psycho" class="marker" alt=""><button id="run">Run</button></main>
+<script>
+const num=Math.max(1,Math.min(6,Number(new URLSearchParams(location.search).get('map'))||1));
+const coords=[[[-378,109],[-503,127]],[[-246,-60],[-349.11,-42]],[[-88,-110],[-191.11,-92]],[[12,-103],[-64,-128]],[[114,-10],[28,-33]],[[347,114],[261,91]]];
+document.querySelector('main').style.backgroundImage='url(./assets/ui/fullmap'+num+'.png)';
+for(const [i,id] of ['miner','psycho'].entries()){
+ const el=document.getElementById(id),[x,y]=coords[num-1][i];el.src='./assets/ui/'+(i?'psychoMAP':'minerMAP')+'.png';
+ el.style.left=(50+x/1920*100)+'%';el.style.top=(50-y/1024*100)+'%';
+}
+document.getElementById('run').onclick=()=>location.href='./index.html?scene=fase'+(num*2-1)+'&menu=0&frame=1';
+</script></html>
